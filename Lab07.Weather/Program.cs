@@ -43,6 +43,35 @@ for (int i = 0; i < lines.Length; i++)
 
 Console.WriteLine(string.Create(inv, $"Принято: {counter.Valid}, отклонено: {counter.Invalid}"));
 
+Console.WriteLine();
+Console.WriteLine("=== 2. Отчёт по принятым показаниям ===");
+
+Span<Reading> accepted = buffer.AsSpan(0, counter.Valid);
+var (min, max, avg) = Analyze(accepted);
+Console.WriteLine(string.Create(inv, $"Минимум: {min.Celsius:F2} °C"));
+Console.WriteLine(string.Create(inv, $"Максимум: {max.Celsius:F2} °C"));
+Console.WriteLine(string.Create(inv, $"Среднее: {avg:F2} °C"));
+
+SortInPlace(accepted);
+
+Console.WriteLine("Тренд между соседними показаниями:");
+for (int i = 1; i < accepted.Length; i++)
+{
+    var (previous, current) = (accepted[i - 1], accepted[i]);
+    Trend trend = Classify(previous.Value.Celsius, current.Value.Celsius);
+    Console.WriteLine(string.Create(inv, $"  {previous.Date:yyyy-MM-dd} -> {current.Date:yyyy-MM-dd}: {trend}"));
+}
+
+Console.WriteLine("По дате:");
+foreach (Reading item in accepted)
+{
+    if (item is (var date, (var celsius, var fahrenheit)))
+    {
+        Console.WriteLine(string.Create(inv, $"  {date:yyyy-MM-dd}  {celsius,7:F2} °C  {fahrenheit,7:F2} °F"));
+    }
+}
+
+
 static bool TryParseReading(ReadOnlySpan<char> line, out Reading reading, out ParseError error)
 {
     reading = default;
@@ -116,4 +145,45 @@ static bool TryParseReading(ReadOnlySpan<char> line, out Reading reading, out Pa
     reading = new Reading(date, new Temperature(celsius));
     error = ParseError.None;
     return true;
+}
+
+static (Temperature Min, Temperature Max, double Average) Analyze(ReadOnlySpan<Reading> readings)
+{
+    ArgumentOutOfRangeException.ThrowIfZero(readings.Length, nameof(readings));
+
+    var (min, max) = (readings[0].Value, readings[0].Value);
+    double sum = 0;
+
+    foreach (Reading reading in readings)
+    {
+        Temperature value = reading.Value;
+        min = value.Celsius < min.Celsius ? value : min;
+        max = value.Celsius > max.Celsius ? value : max;
+        sum += value.Celsius;
+    }
+
+    return (min, max, sum / readings.Length);
+}
+
+static Trend Classify(double previous, double current)
+{
+    const double Tolerance = 0.01;
+
+    return (previous, current) switch
+    {
+        (var p, var c) when Math.Abs(c - p) < Tolerance => Trend.Steady,
+        (var p, var c) when c > p => Trend.Rising,
+        _ => Trend.Falling,
+    };
+}
+
+static void SortInPlace(Span<Reading> readings)
+{
+    for (int i = 1; i < readings.Length; i++)
+    {
+        for (int j = i; j > 0 && readings[j].Date < readings[j - 1].Date; j--)
+        {
+            (readings[j - 1], readings[j]) = (readings[j], readings[j - 1]);
+        }
+    }
 }
